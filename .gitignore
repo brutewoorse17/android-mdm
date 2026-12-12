@@ -1,0 +1,15 @@
+# Local deployment credentials and persistent data
+deploy/.env
+deploy/volumes/*
+
+# Preserve original upstream Git metadata locally without publishing it
+server/.git-upstream/
+android-agent/.git-upstream/
+deploy/.git-upstream/
+
+# Android/Gradle local build output
+android-agent/.gradle/
+android-agent/local.properties
+android-agent/**/build/
+android-agent/.idea/
+android-agent/*.iml

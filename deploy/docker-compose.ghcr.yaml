@@ -1,0 +1,3 @@
+services:
+  hmdm:
+    image: ghcr.io/brutewoorse17/android-mdm/hmdm:latest

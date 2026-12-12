@@ -1,0 +1,49 @@
+name: Build Android agent
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "android-agent/**"
+      - ".github/workflows/build-android.yml"
+  pull_request:
+    paths:
+      - "android-agent/**"
+      - ".github/workflows/build-android.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android build tools
+        run: sdkmanager "platforms;android-34" "build-tools;34.0.0"
+
+      - name: Build debug APK
+        working-directory: android-agent
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleOpensourceDebug
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-mdm-debug-apk
+          path: android-agent/app/build/outputs/apk/opensource/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14

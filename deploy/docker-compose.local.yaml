@@ -1,0 +1,54 @@
+name: mdm-local
+
+services:
+  postgresql:
+    image: postgres:12-alpine
+    environment:
+      POSTGRES_USER: ${SQL_USER:?Set SQL_USER in deploy/.env}
+      POSTGRES_PASSWORD: ${SQL_PASS:?Set SQL_PASS in deploy/.env}
+      POSTGRES_DB: ${SQL_BASE:?Set SQL_BASE in deploy/.env}
+    volumes:
+      - postgresql_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  hmdm:
+    image: hmdm:local
+    build:
+      context: .
+      dockerfile: Dockerfile
+    depends_on:
+      postgresql:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:31000:31000"
+    volumes:
+      - hmdm_work:/usr/local/tomcat/work
+      - hmdm_config:/usr/local/tomcat/conf/Catalina/localhost
+      - hmdm_webapps:/usr/local/tomcat/webapps
+    environment:
+      SQL_HOST: postgresql
+      SQL_PORT: 5432
+      SQL_USER: ${SQL_USER:?Set SQL_USER in deploy/.env}
+      SQL_BASE: ${SQL_BASE:?Set SQL_BASE in deploy/.env}
+      SQL_PASS: ${SQL_PASS:?Set SQL_PASS in deploy/.env}
+      BASE_DOMAIN: 127.0.0.1
+      PROTOCOL: http
+      ADMIN_EMAIL: ${ADMIN_EMAIL:?Set ADMIN_EMAIL in deploy/.env}
+      SHARED_SECRET: ${SHARED_SECRET:?Set SHARED_SECRET in deploy/.env}
+      HMDM_VARIANT: os
+      DOWNLOAD_CREDENTIALS: ""
+      HMDM_URL: https://h-mdm.com/files/hmdm-5.41.1-os.war
+      CLIENT_VERSION: "6.40"
+      FORCE_RECONFIGURE: ""
+      HTTPS_LETSENCRYPT: "false"
+
+volumes:
+  postgresql_data:
+  hmdm_work:
+  hmdm_config:
+  hmdm_webapps:
