@@ -106,6 +106,78 @@ database on a GitHub Actions runner, checks the public MDM API, and removes the
 test containers when the job ends. It is an ephemeral smoke test, not a public
 or continuously running MDM server.
 
+### Self-host on Windows
+
+Windows is supported as a Docker host using **Docker Desktop with the WSL 2
+backend and Linux containers**. The MDM and PostgreSQL run in Linux containers;
+this is not a native Windows-container deployment. The Windows PC must remain
+powered on, connected to the internet, and awake. Docker Desktop is intended for
+desktop use; check its current licensing terms if using it for an organization.
+
+1. Install and start Docker Desktop, enable its WSL 2 backend, and confirm
+   `docker compose version` works in PowerShell. Clone this repository and
+   enter its deployment folder:
+
+   ```powershell
+   git clone https://github.com/brutewoorse17/android-mdm.git
+   Set-Location android-mdm\deploy
+   ```
+
+2. Create and edit the deployment settings:
+
+   ```powershell
+   Copy-Item .env.example .env
+   notepad .env
+   ```
+
+   Set `BASE_DOMAIN` to a domain you control, `ADMIN_EMAIL` to an address for
+   certificate and recovery notices, and replace `SQL_PASS` and `SHARED_SECRET`
+   with separate, unique values. Keep both secrets to letters, numbers,
+   underscores, and hyphens; use at least 24 characters for `SQL_PASS` and 32
+   for `SHARED_SECRET`. Do not commit or share `.env`.
+
+3. For internet access and automatic HTTPS, point the domain's DNS `A` record
+   to your public IP. Forward inbound TCP ports **80**, **443**, and **31000**
+   from your router to the Windows PC, and allow those ports through Windows
+   Firewall. In an elevated PowerShell, the following creates the host firewall
+   rule:
+
+   ```powershell
+   New-NetFirewallRule -DisplayName "Android MDM" -Direction Inbound `
+     -Protocol TCP -LocalPort 80,443,31000 -Action Allow
+   ```
+
+   Your ISP/router must provide a reachable public IP; CGNAT or blocked inbound
+   ports can prevent direct hosting. Do not expose PostgreSQL or Docker's
+   management API to the internet.
+
+4. From the `deploy` folder, pull the published image and start the services:
+
+   ```powershell
+   # Ensure the GHCR package is public, or authenticate with docker login ghcr.io.
+   docker compose -f docker-compose.yaml -f docker-compose.ghcr.yaml config --quiet
+   docker compose -f docker-compose.yaml -f docker-compose.ghcr.yaml pull
+   docker compose -f docker-compose.yaml -f docker-compose.ghcr.yaml up -d
+   ```
+
+   The first start obtains a Let's Encrypt certificate, so DNS and inbound
+   port 80 must already work. Check progress with:
+
+   ```powershell
+   docker compose -f docker-compose.yaml -f docker-compose.ghcr.yaml logs -f hmdm
+   ```
+
+   Once initialized, open `https://<your-domain>`. The database and MDM files
+   persist under `deploy\volumes`; keep that folder and `.env` in secure,
+   separate backups. To stop the stack without deleting its data, use
+   `docker compose -f docker-compose.yaml -f docker-compose.ghcr.yaml down`
+   (do not add `-v`). To update the server image, run `pull` and then `up -d`
+   with the same two Compose files.
+
+For physical Android enrollment, configure and build the agent with this HTTPS
+domain and the same `SHARED_SECRET` used for `REQUEST_SIGNATURE`. Do not use
+the loopback-only local smoke-test configuration for internet enrollment.
+
 ### One-time setup
 
 1. Provide an Ubuntu/Linux VPS with Docker Engine and the Docker Compose plugin.
