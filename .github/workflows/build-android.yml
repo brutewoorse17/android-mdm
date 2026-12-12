@@ -10,10 +10,12 @@ on:
     paths:
       - "android-agent/**"
       - ".github/workflows/build-android.yml"
+  release:
+    types: [published]
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -46,3 +48,22 @@ jobs:
           path: android-agent/app/build/outputs/apk/opensource/debug/*.apk
           if-no-files-found: error
           retention-days: 14
+
+      - name: Prepare release APK
+        if: github.event_name == 'release'
+        working-directory: android-agent
+        run: |
+          mkdir -p ../release-assets
+          cp app/build/outputs/apk/opensource/debug/*.apk "../release-assets/android-mdm-debug-${GITHUB_REF_NAME}.apk"
+
+      - name: Attach debug APK to GitHub Release
+        if: github.event_name == 'release'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event.release.tag_name }}
+          files: release-assets/*.apk
+          fail_on_unmatched_files: true
+          body: |
+            Debug APK built from `${{ github.sha }}`.
+
+            This is a debug build for testing only, not a production-signed APK. Configure the MDM server URL and matching enrollment secret before enrolling test devices.
