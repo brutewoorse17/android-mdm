@@ -1,0 +1,102 @@
+name: Test MDM server
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/test-server.yml"
+      - "deploy/Dockerfile"
+      - "deploy/docker-entrypoint.sh"
+      - "deploy/templates/**"
+      - "deploy/tomcat_conf/**"
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  smoke-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Log in to GitHub Container Registry
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "${GITHUB_ACTOR}" --password-stdin
+
+      - name: Start temporary PostgreSQL and MDM
+        env:
+          GHCR_IMAGE: ghcr.io/${{ github.repository }}/hmdm:latest
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          docker network create mdm-smoke
+          docker run --detach \
+            --name mdm-smoke-postgresql \
+            --network mdm-smoke \
+            --network-alias postgresql \
+            --env POSTGRES_USER=hmdm \
+            --env POSTGRES_PASSWORD="smoke_${RUN_ID}_${RUN_ATTEMPT}_db" \
+            --env POSTGRES_DB=hmdm \
+            postgres:12-alpine
+
+          for attempt in $(seq 1 60); do
+            if docker exec mdm-smoke-postgresql pg_isready -U hmdm -d hmdm; then
+              break
+            fi
+            if [ "$attempt" -eq 60 ]; then
+              echo "::error::Temporary PostgreSQL did not become ready."
+              exit 1
+            fi
+            sleep 2
+          done
+
+          docker pull "$GHCR_IMAGE"
+          docker run --detach \
+            --name mdm-smoke-server \
+            --network mdm-smoke \
+            --publish 127.0.0.1:8080:8080 \
+            --env SQL_HOST=postgresql \
+            --env SQL_PORT=5432 \
+            --env SQL_BASE=hmdm \
+            --env SQL_USER=hmdm \
+            --env SQL_PASS="smoke_${RUN_ID}_${RUN_ATTEMPT}_db" \
+            --env BASE_DOMAIN=localhost \
+            --env PROTOCOL=http \
+            --env ADMIN_EMAIL=admin@example.com \
+            --env SHARED_SECRET="smoke_${RUN_ID}_${RUN_ATTEMPT}_server_secret" \
+            --env HMDM_VARIANT=os \
+            --env DOWNLOAD_CREDENTIALS= \
+            --env HMDM_URL=https://h-mdm.com/files/hmdm-5.41.1-os.war \
+            --env CLIENT_VERSION=6.40 \
+            --env FORCE_RECONFIGURE= \
+            --env HTTPS_LETSENCRYPT=false \
+            "$GHCR_IMAGE"
+
+      - name: Wait for MDM API and verify response
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 180); do
+            if response="$(curl --fail --silent --show-error --max-time 10 http://127.0.0.1:8080/rest/public/name 2>/dev/null)"; then
+              if printf '%s' "$response" | grep -q '"status":"OK"'; then
+                echo "MDM public API returned a successful response."
+                printf '%s\n' "$response"
+                exit 0
+              fi
+            fi
+            sleep 5
+          done
+
+          echo "::error::MDM public API did not become healthy in 15 minutes."
+          docker logs --tail 100 mdm-smoke-server
+          exit 1
+
+      - name: Remove temporary test containers
+        if: always()
+        run: |
+          docker rm --force mdm-smoke-server mdm-smoke-postgresql || true
+          docker network rm mdm-smoke || true

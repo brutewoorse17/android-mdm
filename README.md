@@ -101,6 +101,11 @@ provide; the server and database run on that host. The workflow connects over
 SSH, pulls the image from GHCR, and starts PostgreSQL and Headwind MDM with
 Docker Compose. PostgreSQL is not exposed on a public host port.
 
+The **Test MDM server** workflow starts the published container and a temporary
+database on a GitHub Actions runner, checks the public MDM API, and removes the
+test containers when the job ends. It is an ephemeral smoke test, not a public
+or continuously running MDM server.
+
 ### One-time setup
 
 1. Provide an Ubuntu/Linux VPS with Docker Engine and the Docker Compose plugin.
