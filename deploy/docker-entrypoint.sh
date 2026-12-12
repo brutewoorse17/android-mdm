@@ -21,20 +21,28 @@ if [ ! -z "$LOCAL_IP" ]; then
 fi
 
 HMDM_WAR="$(basename -- $HMDM_URL)"
+HMDM_WAR_PATH="$CACHE_DIR/$HMDM_WAR"
 
-if [ -f "$CACHE_DIR/$HMDM_WAR" ] && [ "$FORCE_RECONFIGURE" = "true" ]; then
-    rm -f $CACHE_DIR/$HMDM_WAR
+if [ -f "$HMDM_WAR_PATH" ] && [ "$FORCE_RECONFIGURE" = "true" ]; then
+    rm -f "$HMDM_WAR_PATH"
 fi
 
-if [ ! -f "$CACHE_DIR/$HMDM_WAR" ]; then
-    if ! wget $DOWNLOAD_CREDENTIALS $HMDM_URL -O $CACHE_DIR/$HMDM_WAR; then
+if [ ! -s "$HMDM_WAR_PATH" ]; then
+    rm -f "$HMDM_WAR_PATH"
+    if ! wget $DOWNLOAD_CREDENTIALS "$HMDM_URL" -O "$HMDM_WAR_PATH"; then
+        rm -f "$HMDM_WAR_PATH"
         echo "Failed to retrieve $HMDM_URL!"
+        exit 1
+    fi
+    if [ ! -s "$HMDM_WAR_PATH" ]; then
+        rm -f "$HMDM_WAR_PATH"
+        echo "Downloaded file from $HMDM_URL is empty!"
         exit 1
     fi
 fi
 
-if [ ! -f "$TOMCAT_DIR/webapps/ROOT.war" ] || [ "$FORCE_RECONFIGURE" = "true" ]; then
-    cp $CACHE_DIR/$HMDM_WAR $TOMCAT_DIR/webapps/ROOT.war
+if [ ! -s "$TOMCAT_DIR/webapps/ROOT.war" ] || [ "$FORCE_RECONFIGURE" = "true" ]; then
+    cp "$HMDM_WAR_PATH" "$TOMCAT_DIR/webapps/ROOT.war"
 fi
 
 $HMDM_DIR/update-web-app-docker.sh
