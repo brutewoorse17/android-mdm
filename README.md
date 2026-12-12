@@ -111,17 +111,22 @@ or continuously running MDM server.
 1. Provide an Ubuntu/Linux VPS with Docker Engine and the Docker Compose plugin.
    Point a DNS name to its public IP and allow inbound TCP ports 22, 80, 443,
    and 31000. Use a dedicated deploy account with permission to run Docker.
-2. Make the
+2. For Oracle Cloud Always Free A1, create an ARM64 Ubuntu VM within the Always
+   Free compute and storage quotas. Configure both the cloud network security
+   list/security group and the host firewall to allow the required inbound
+   ports. Free capacity may be unavailable, and Oracle may reclaim idle
+   Always Free compute instances; keep separate backups of MDM data.
+3. Make the
    [GHCR server package](https://github.com/brutewoorse17/android-mdm/pkgs/container/android-mdm%2Fhmdm)
    public, or arrange Docker registry authentication on the host.
-3. In repository **Settings → Environments**, create an environment named
+4. In repository **Settings → Environments**, create an environment named
    `production`. Add these environment variables:
    - `MDM_DEPLOY_HOST` — VPS IP address or SSH hostname.
    - `MDM_DEPLOY_USER` — deploy account name.
    - `MDM_BASE_DOMAIN` — DNS name for the MDM panel.
    - `MDM_ADMIN_EMAIL` — administrator/recovery email.
    - `MDM_LOCAL_IP` — optional public IP if the host is behind NAT.
-4. Add these environment secrets:
+5. Add these environment secrets:
    - `MDM_SSH_PRIVATE_KEY` — private deployment SSH key. Add its public key to
      the deploy account's `authorized_keys`.
    - `MDM_SSH_KNOWN_HOSTS` — preverified SSH `known_hosts` entry for the VPS;
@@ -130,7 +135,7 @@ or continuously running MDM server.
      using letters, numbers, `_` or `-`.
    - `MDM_SHARED_SECRET` — unique generated secret, at least 32 characters
      using letters, numbers, `_` or `-`.
-5. In **Actions → Deploy MDM server → Run workflow**, select `main` and run.
+6. In **Actions → Deploy MDM server → Run workflow**, select `main` and run.
    The workflow deploys the current `main` image and configuration. It does
    not reset the database or remove Docker volumes.
 
