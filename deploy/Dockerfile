@@ -59,6 +59,7 @@ EXPOSE 31000
 
 COPY docker-entrypoint.sh /
 COPY update-web-app-docker.sh /opt/hmdm/
+RUN chmod 755 /docker-entrypoint.sh /opt/hmdm/update-web-app-docker.sh
 COPY tomcat_conf/server.xml /usr/local/tomcat/conf/server.xml 
 ADD templates /opt/hmdm/templates/
 
