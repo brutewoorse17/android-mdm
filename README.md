@@ -95,38 +95,50 @@ volumes; do not add `-v` unless you intend to erase this test database.
 
 ## Deploy on a server
 
-GitHub Actions cannot host the always-on MDM service or its database. It
-publishes the customized Tomcat image to GHCR; deploy that image and PostgreSQL
-on a Linux VPS or other persistent Docker host. The image uses the upstream
-open-source WAR configured by `HMDM_URL` in the deployment Dockerfile.
+GitHub Actions is not a persistent hosting service. The **Deploy MDM server**
+workflow deploys to a Linux VPS or other persistent Docker host that you
+provide; the server and database run on that host. The workflow connects over
+SSH, pulls the image from GHCR, and starts PostgreSQL and Headwind MDM with
+Docker Compose. PostgreSQL is not exposed on a public host port.
 
-After the **Publish MDM server image** workflow succeeds, make the GHCR package
-public in the package settings or configure the server to authenticate to GHCR.
-On the Linux host, use the standard deployment Compose file together with the
-GHCR image override:
+### One-time setup
 
-```sh
-docker compose -f docker-compose.yaml -f docker-compose.ghcr.yaml pull
-docker compose -f docker-compose.yaml -f docker-compose.ghcr.yaml up -d
-```
+1. Provide an Ubuntu/Linux VPS with Docker Engine and the Docker Compose plugin.
+   Point a DNS name to its public IP and allow inbound TCP ports 22, 80, 443,
+   and 31000. Use a dedicated deploy account with permission to run Docker.
+2. Make the
+   [GHCR server package](https://github.com/brutewoorse17/android-mdm/pkgs/container/android-mdm%2Fhmdm)
+   public, or arrange Docker registry authentication on the host.
+3. In repository **Settings → Environments**, create an environment named
+   `production`. Add these environment variables:
+   - `MDM_DEPLOY_HOST` — VPS IP address or SSH hostname.
+   - `MDM_DEPLOY_USER` — deploy account name.
+   - `MDM_BASE_DOMAIN` — DNS name for the MDM panel.
+   - `MDM_ADMIN_EMAIL` — administrator/recovery email.
+   - `MDM_LOCAL_IP` — optional public IP if the host is behind NAT.
+4. Add these environment secrets:
+   - `MDM_SSH_PRIVATE_KEY` — private deployment SSH key. Add its public key to
+     the deploy account's `authorized_keys`.
+   - `MDM_SSH_KNOWN_HOSTS` — preverified SSH `known_hosts` entry for the VPS;
+     do not obtain this by trusting an unverified `ssh-keyscan` during deploy.
+   - `MDM_SQL_PASSWORD` — unique generated password, at least 24 characters
+     using letters, numbers, `_` or `-`.
+   - `MDM_SHARED_SECRET` — unique generated secret, at least 32 characters
+     using letters, numbers, `_` or `-`.
+5. In **Actions → Deploy MDM server → Run workflow**, select `main` and run.
+   The workflow deploys the current `main` image and configuration. It does
+   not reset the database or remove Docker volumes.
 
-The upstream deployment is intended for a Linux host with Docker Compose and a
-public DNS name. Its default Compose file requests a Let's Encrypt certificate,
-so the domain must resolve to that host and inbound ports 80, 443, and 31000
-must be reachable as required by the deployment.
+The deployment uses HTTPS/Let's Encrypt. The domain must resolve to the VPS and
+inbound ports 80, 443, and 31000 must be reachable. For physical Android
+enrollment, build the agent with that domain and the same `MDM_SHARED_SECRET`
+as `REQUEST_SIGNATURE`. GitHub Actions cannot set that secret in source code
+without exposing it; configure the agent release through a protected build
+secret or produce the customized APK locally before enrolling devices.
 
-1. On the Linux host, copy `deploy/.env.example` to `deploy/.env`.
-2. Set `BASE_DOMAIN`, `ADMIN_EMAIL`, and unique generated values for `SQL_PASS`,
-   `SHARED_SECRET`, and the Android agent's `REQUEST_SIGNATURE`. The latter two
-   must match. Review all other values; do not expose placeholders or secrets.
-3. From `deploy/`, start the services with the two Compose files shown above.
-4. Review startup with
-   `docker compose -f docker-compose.yaml -f docker-compose.ghcr.yaml logs -f hmdm`
-   and complete initial setup through the HTTPS web panel.
-
-Follow the deployment repository's README for supported configuration,
-upgrades, and troubleshooting. Do not use its data-reset instructions on a
-server containing devices or data you need to keep.
+After deployment, monitor the **Deploy MDM server** run and the service logs on
+the VPS. Protect the SSH key and secrets, configure backups for the PostgreSQL
+data and uploaded device/app data, and test recovery before production use.
 
 The server's own source build instructions are in [`server/BUILD.txt`](./server/BUILD.txt)
 and target Ubuntu with Maven, PostgreSQL, and Tomcat. Docker Compose is the

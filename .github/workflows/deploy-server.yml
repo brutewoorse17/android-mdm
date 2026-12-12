@@ -1,0 +1,119 @@
+name: Deploy MDM server
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mdm-production-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Check out deployment configuration
+        uses: actions/checkout@v4
+
+      - name: Validate deployment configuration
+        env:
+          MDM_DEPLOY_HOST: ${{ vars.MDM_DEPLOY_HOST }}
+          MDM_DEPLOY_USER: ${{ vars.MDM_DEPLOY_USER }}
+          MDM_BASE_DOMAIN: ${{ vars.MDM_BASE_DOMAIN }}
+          MDM_ADMIN_EMAIL: ${{ vars.MDM_ADMIN_EMAIL }}
+          MDM_SSH_PRIVATE_KEY: ${{ secrets.MDM_SSH_PRIVATE_KEY }}
+          MDM_SSH_KNOWN_HOSTS: ${{ secrets.MDM_SSH_KNOWN_HOSTS }}
+          MDM_SQL_PASSWORD: ${{ secrets.MDM_SQL_PASSWORD }}
+          MDM_SHARED_SECRET: ${{ secrets.MDM_SHARED_SECRET }}
+        run: |
+          set -euo pipefail
+          for name in MDM_DEPLOY_HOST MDM_DEPLOY_USER MDM_BASE_DOMAIN MDM_ADMIN_EMAIL \
+            MDM_SSH_PRIVATE_KEY MDM_SSH_KNOWN_HOSTS MDM_SQL_PASSWORD MDM_SHARED_SECRET; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::Missing required production environment variable or secret: $name"
+              exit 1
+            fi
+          done
+          [[ "$MDM_SQL_PASSWORD" =~ ^[A-Za-z0-9_-]{24,}$ ]] || {
+            echo "::error::MDM_SQL_PASSWORD must be at least 24 characters and contain only letters, numbers, _ or -."
+            exit 1
+          }
+          [[ "$MDM_SHARED_SECRET" =~ ^[A-Za-z0-9_-]{32,}$ ]] || {
+            echo "::error::MDM_SHARED_SECRET must be at least 32 characters and contain only letters, numbers, _ or -."
+            exit 1
+          }
+
+      - name: Configure SSH
+        uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.MDM_SSH_PRIVATE_KEY }}
+
+      - name: Configure trusted server host key
+        env:
+          MDM_SSH_KNOWN_HOSTS: ${{ secrets.MDM_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          install -m 600 /dev/null "$RUNNER_TEMP/mdm_known_hosts"
+          printf '%s\n' "$MDM_SSH_KNOWN_HOSTS" > "$RUNNER_TEMP/mdm_known_hosts"
+          grep -q 'ssh-' "$RUNNER_TEMP/mdm_known_hosts"
+
+      - name: Create deployment configuration
+        env:
+          MDM_SQL_PASSWORD: ${{ secrets.MDM_SQL_PASSWORD }}
+          MDM_SHARED_SECRET: ${{ secrets.MDM_SHARED_SECRET }}
+          MDM_ADMIN_EMAIL: ${{ vars.MDM_ADMIN_EMAIL }}
+          MDM_BASE_DOMAIN: ${{ vars.MDM_BASE_DOMAIN }}
+          MDM_LOCAL_IP: ${{ vars.MDM_LOCAL_IP }}
+        run: |
+          set -euo pipefail
+          {
+            printf 'SQL_BASE=hmdm\n'
+            printf 'SQL_USER=hmdm\n'
+            printf 'SQL_PASS=%s\n' "$MDM_SQL_PASSWORD"
+            printf 'ADMIN_EMAIL=%s\n' "$MDM_ADMIN_EMAIL"
+            printf 'BASE_DOMAIN=%s\n' "$MDM_BASE_DOMAIN"
+            printf 'LOCAL_IP=%s\n' "${MDM_LOCAL_IP:-}"
+            printf 'FORCE_RECONFIGURE=\n'
+            printf 'PROTOCOL=https\n'
+            printf 'SHARED_SECRET=%s\n' "$MDM_SHARED_SECRET"
+            printf 'HMDM_VARIANT=os\n'
+            printf 'DOWNLOAD_CREDENTIALS=\n'
+            printf 'HMDM_URL=https://h-mdm.com/files/hmdm-5.41.1-os.war\n'
+            printf 'CLIENT_VERSION=6.40\n'
+          } > "$RUNNER_TEMP/mdm.env"
+          chmod 600 "$RUNNER_TEMP/mdm.env"
+
+      - name: Copy deployment files to server
+        env:
+          MDM_DEPLOY_HOST: ${{ vars.MDM_DEPLOY_HOST }}
+          MDM_DEPLOY_USER: ${{ vars.MDM_DEPLOY_USER }}
+        run: |
+          set -euo pipefail
+          ssh -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$RUNNER_TEMP/mdm_known_hosts" \
+            "$MDM_DEPLOY_USER@$MDM_DEPLOY_HOST" 'mkdir -p "$HOME/mdm-prod"'
+          scp -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$RUNNER_TEMP/mdm_known_hosts" \
+            "$RUNNER_TEMP/mdm.env" \
+            "$MDM_DEPLOY_USER@$MDM_DEPLOY_HOST:mdm-prod/.env"
+          scp -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$RUNNER_TEMP/mdm_known_hosts" \
+            deploy/docker-compose.yaml deploy/docker-compose.ghcr.yaml \
+            "$MDM_DEPLOY_USER@$MDM_DEPLOY_HOST:mdm-prod/"
+
+      - name: Deploy server and database
+        env:
+          MDM_DEPLOY_HOST: ${{ vars.MDM_DEPLOY_HOST }}
+          MDM_DEPLOY_USER: ${{ vars.MDM_DEPLOY_USER }}
+        run: |
+          set -euo pipefail
+          ssh -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$RUNNER_TEMP/mdm_known_hosts" \
+            "$MDM_DEPLOY_USER@$MDM_DEPLOY_HOST" '
+              set -eu
+              cd "$HOME/mdm-prod"
+              chmod 600 .env
+              docker compose --env-file .env -f docker-compose.yaml -f docker-compose.ghcr.yaml config --quiet
+              docker compose --env-file .env -f docker-compose.yaml -f docker-compose.ghcr.yaml pull
+              docker compose --env-file .env -f docker-compose.yaml -f docker-compose.ghcr.yaml up -d
+              docker compose --env-file .env -f docker-compose.yaml -f docker-compose.ghcr.yaml ps
+            '

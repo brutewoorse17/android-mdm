@@ -24,8 +24,6 @@ services:
 
   postgresql:
     image: postgres:12-alpine
-    ports:
-      - 5432:5432
     environment:
       POSTGRES_USER: ${SQL_USER}
       POSTGRES_PASSWORD: ${SQL_PASS}
@@ -65,4 +63,3 @@ services:
       HMDM_URL: ${HMDM_URL}
       CLIENT_VERSION: ${CLIENT_VERSION}
       FORCE_RECONFIGURE: ${FORCE_RECONFIGURE}
-
